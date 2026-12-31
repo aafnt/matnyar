@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'ir.matnyar.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'ir.matnyar.app'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
+    }
+    signingConfigs {
+        app { storeFile rootProject.file('signing/app.p12'); storeType 'pkcs12'; storePassword 'matnyar-local'; keyAlias 'matnyar'; keyPassword 'matnyar-local' }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.app }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'org.jsoup:jsoup:1.18.1' }
