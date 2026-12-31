@@ -33,6 +33,9 @@ public final class PageParser {
         walk(box, body);
         String main = body.toString().trim();
         String f = foot.toString().trim();
+        // سایت برای صفحهٔ سفید چاپی یک یادداشت می‌گذارد
+        if (f.isEmpty() && main.length() < 200 && main.contains("هذه الصفحة فارغة"))
+            return new PageResult(PageResult.Kind.BLANK, "");
         if (main.isEmpty() && f.isEmpty()) {
             boolean image = !box.select("img, canvas, svg").isEmpty();
             return new PageResult(image ? PageResult.Kind.IMAGE : PageResult.Kind.BLANK, "");
