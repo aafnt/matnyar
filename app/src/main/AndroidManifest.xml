@@ -15,6 +15,7 @@
         </activity>
         <activity android:name=".NewProjectActivity" android:configChanges="orientation|screenSize|keyboardHidden|uiMode"/>
         <activity android:name=".ProjectActivity"/>
+        <activity android:name=".ExportActivity" android:configChanges="orientation|screenSize|keyboardHidden|uiMode"/>
         <activity android:name=".PageActivity" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
         <service android:name=".ExtractService" android:foregroundServiceType="dataSync" android:exported="false"/>
     </application>

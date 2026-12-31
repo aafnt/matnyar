@@ -92,11 +92,26 @@ final class Db extends SQLiteOpenHelper {
     void edit(long id, int num, String value) {
         getWritableDatabase().execSQL("UPDATE page SET edited=? WHERE project=? AND num=?", new Object[]{value, id, num});
     }
-    List<Exporter.Page> export(long id) {
+    /** صفحه‌های یک یا چند جلد به ترتیب؛ عنوان جلد فقط در خروجی ترکیبی می‌آید. */
+    List<Exporter.Page> export(long[] ids) {
         List<Exporter.Page> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT num,COALESCE(edited,text) FROM page WHERE project=" + id
-                + " AND (status=1 OR edited IS NOT NULL) ORDER BY num", null)) {
-            while (c.moveToNext()) if (c.getString(1) != null) out.add(new Exporter.Page(c.getInt(0), c.getString(1)));
+        for (long id : ids) {
+            String volume = ids.length > 1 ? name(id) : null;
+            int previous = -1;
+            boolean gap = false;
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT num,status,COALESCE(edited,text) FROM page WHERE project=" + id + " ORDER BY num", null)) {
+                while (c.moveToNext()) {
+                    int num = c.getInt(0), status = c.getInt(1);
+                    String text = c.getString(2);
+                    if (previous >= 0 && num != previous + 1) gap = true; // صفحهٔ حذف‌شده
+                    previous = num;
+                    if (text != null && !text.trim().isEmpty()) {
+                        out.add(new Exporter.Page(num, text, gap, volume));
+                        volume = null;
+                        gap = false;
+                    } else if (status == PENDING || status == FAILED) gap = true;
+                }
+            }
         }
         return out;
     }

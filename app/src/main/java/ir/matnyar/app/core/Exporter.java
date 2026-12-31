@@ -11,42 +11,79 @@ import java.util.zip.ZipOutputStream;
 /** خروجی TXT و DOCX با حفظ ترتیب صفحات. */
 public final class Exporter {
     public static final class Page {
-        final int number; final String text;
-        public Page(int number, String text) { this.number = number; this.text = text; }
+        final int number; final String text; final boolean gapBefore; final String volume;
+        /** gapBefore: صفحه‌ای پیش از این جا افتاده است. volume: عنوان جلد، فقط برای اولین صفحهٔ آن. */
+        public Page(int number, String text, boolean gapBefore, String volume) {
+            this.number = number; this.text = text; this.gapBefore = gapBefore; this.volume = volume;
+        }
+    }
+    public static final class Options {
+        public boolean foot = true, numbers = false, headings = true, join = true;
     }
     private static final class Line {
-        final char type; final String text; // n=شماره h=عنوان p=متن f=پاورقی
+        final char type; final String text; // t=عنوان جلد n=شماره h=عنوان p=متن f=پاورقی
         Line(char type, String text) { this.type = type; this.text = text; }
     }
 
-    private static List<Line> lines(List<Page> pages, boolean foot, boolean numbers, boolean headings) {
+    /** آیا جمله در پایان پاراگراف تمام شده است؟ */
+    private static boolean finished(String s) {
+        return s.trim().matches(".*[.!?؟:۔…][»\")\\]﴾ ]*$");
+    }
+
+    private static List<Line> lines(List<Page> pages, Options o) {
         List<Line> out = new ArrayList<>();
+        List<Line> notes = new ArrayList<>(); // پاورقی‌ها تا پایان پاراگراف نگه داشته می‌شوند
+        boolean join = o.join && !o.numbers;
+        int open = -1; // پاراگراف ناتمام صفحهٔ قبل
         for (Page p : pages) {
-            if (numbers) out.add(new Line('n', "[صفحه " + p.number + "]"));
-            boolean inFoot = false;
+            if (p.volume != null || p.gapBefore) open = -1;
+            if (open < 0) flush(out, notes);
+            if (p.volume != null) out.add(new Line('t', p.volume));
+            if (o.numbers) out.add(new Line('n', "[صفحه " + p.number + "]"));
+            boolean inFoot = false, first = true;
+            int lastPara = -1;
             for (String s : p.text.split("\n")) {
                 if (s.trim().isEmpty()) continue;
                 if (s.trim().equals(PageParser.FOOT)) {
                     inFoot = true;
-                    if (foot) out.add(new Line('f', "—————"));
+                    if (o.foot) notes.add(new Line('f', "—————"));
                 } else if (inFoot) {
-                    if (foot) out.add(new Line('f', s.startsWith("# ") ? s.substring(2) : s));
+                    if (o.foot) notes.add(new Line('f', s.startsWith("# ") ? s.substring(2) : s));
                 } else if (s.startsWith("# ")) {
-                    if (headings) out.add(new Line('h', s.substring(2)));
-                } else out.add(new Line('p', s));
+                    if (o.headings) { flush(out, notes); out.add(new Line('h', s.substring(2))); }
+                    first = false; lastPara = -1;
+                } else {
+                    if (first && open >= 0) {
+                        out.set(open, new Line('p', out.get(open).text + " " + s.trim()));
+                        lastPara = open;
+                    } else {
+                        flush(out, notes);
+                        out.add(new Line('p', s));
+                        lastPara = out.size() - 1;
+                    }
+                    first = false;
+                }
             }
+            open = join && lastPara >= 0 && !finished(out.get(lastPara).text) ? lastPara : -1;
+            if (!join) flush(out, notes);
         }
+        flush(out, notes);
         return out;
     }
 
-    public static void txt(OutputStream os, List<Page> pages, boolean foot, boolean numbers, boolean headings) throws IOException {
+    private static void flush(List<Line> out, List<Line> notes) {
+        out.addAll(notes);
+        notes.clear();
+    }
+
+    public static void txt(OutputStream os, List<Page> pages, Options o) throws IOException {
         StringBuilder b = new StringBuilder("\ufeff");
-        for (Line l : lines(pages, foot, numbers, headings)) b.append(l.text).append("\n\n");
+        for (Line l : lines(pages, o)) b.append(l.text).append("\n\n");
         os.write(b.toString().getBytes(StandardCharsets.UTF_8));
         os.flush();
     }
 
-    public static void docx(OutputStream os, List<Page> pages, boolean foot, boolean numbers, boolean headings) throws IOException {
+    public static void docx(OutputStream os, List<Page> pages, Options o) throws IOException {
         ZipOutputStream z = new ZipOutputStream(os);
         String x = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
         String w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
@@ -63,10 +100,12 @@ public final class Exporter {
                 + style("Normal", "Normal", 28, "") + style("Heading1", "heading 1", 34, "<w:b/><w:bCs/>")
                 + style("Foot", "Foot", 22, "") + style("PageNo", "PageNo", 20, "<w:color w:val=\"808080\"/>") + "</w:styles>");
         StringBuilder d = new StringBuilder(x).append("<w:document ").append(w).append("><w:body>");
-        for (Line l : lines(pages, foot, numbers, headings)) {
-            String s = l.type == 'h' ? "Heading1" : l.type == 'f' ? "Foot" : l.type == 'n' ? "PageNo" : "Normal";
-            d.append("<w:p><w:pPr><w:pStyle w:val=\"").append(s).append("\"/><w:bidi/><w:jc w:val=\"both\"/></w:pPr>")
+        boolean started = false;
+        for (Line l : lines(pages, o)) {
+            String s = l.type == 'h' || l.type == 't' ? "Heading1" : l.type == 'f' ? "Foot" : l.type == 'n' ? "PageNo" : "Normal";
+            d.append("<w:p><w:pPr><w:pStyle w:val=\"").append(s).append("\"/>").append(l.type == 't' && started ? "<w:pageBreakBefore/>" : "").append("<w:bidi/><w:jc w:val=\"both\"/></w:pPr>")
              .append("<w:r><w:rPr><w:rtl/></w:rPr><w:t xml:space=\"preserve\">").append(escape(l.text)).append("</w:t></w:r></w:p>");
+            started = true;
         }
         d.append("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:bidi/></w:sectPr></w:body></w:document>");
         put(z, "word/document.xml", d.toString());

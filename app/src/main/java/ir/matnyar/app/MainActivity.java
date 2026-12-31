@@ -8,6 +8,10 @@ import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import ir.matnyar.app.core.Names;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
@@ -20,6 +24,7 @@ public class MainActivity extends Activity {
         LinearLayout l = Ui.column(this);
         Ui.button(l, "＋ پروژهٔ جدید", () -> startActivity(new Intent(this, NewProjectActivity.class)));
         Db db = Db.get(this);
+        if (db.ids().size() > 1) Ui.button(l, "خروجی ترکیبی چند جلد", this::combine);
         for (long[] row : db.ids()) {
             long id = row[0];
             int[] n = db.counts(id);
@@ -38,5 +43,23 @@ public class MainActivity extends Activity {
         ScrollView s = new ScrollView(this);
         s.addView(l);
         setContentView(s);
+    }
+
+    private void combine() {
+        Db db = Db.get(this);
+        List<Long> ids = new ArrayList<>();
+        for (long[] row : db.ids()) ids.add(row[0]);
+        ids.sort((a, b) -> Names.compare(db.name(a), db.name(b)));
+        String[] names = new String[ids.size()];
+        for (int i = 0; i < names.length; i++) names[i] = db.name(ids.get(i));
+        boolean[] on = new boolean[names.length];
+        new AlertDialog.Builder(this).setTitle("جلدها را انتخاب کنید")
+                .setMultiChoiceItems(names, on, (d, i, c) -> on[i] = c)
+                .setPositiveButton("ادامه", (d, w) -> {
+                    long[] chosen = new long[ids.size()];
+                    int n = 0;
+                    for (int i = 0; i < on.length; i++) if (on[i]) chosen[n++] = ids.get(i);
+                    if (n > 0) startActivity(new Intent(this, ExportActivity.class).putExtra("ids", Arrays.copyOf(chosen, n)));
+                }).setNegativeButton("انصراف", null).show();
     }
 }
